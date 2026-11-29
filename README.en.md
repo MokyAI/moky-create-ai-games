@@ -13,7 +13,7 @@ Dedicated pages: [novel to game](https://github.com/MokyAI/moky-novel-to-game) �
 | Repo | What it does | Sign-in |
 |---|---|---|
 | [moky-deploy-ai-games-free](https://github.com/MokyAI/moky-deploy-ai-games-free) | Free cloud deploy — hand your game files to Moky | Yes |
-| [moky-link-ai-games-free](https://github.com/MokyAI/moky-link-ai-games-free) | Free link — keep the game on your own site, plug it into Moky | Yes |
+| [moky-release-ai-games-free](https://github.com/MokyAI/moky-release-ai-games-free) | Free link — keep the game on your own site, plug it into Moky | Yes |
 | [moky-manage-my-games](https://github.com/MokyAI/moky-manage-my-games) | Manage your games — status, stats, updates, take-down, API | Yes |
 | [moky-find-ai-games](https://github.com/MokyAI/moky-find-ai-games) | Find AI games to play | Yes |
 | [moky-create-ai-games](https://github.com/MokyAI/moky-create-ai-games) | Image / novel / video → game (coming soon) | Yes |
