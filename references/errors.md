@@ -17,4 +17,6 @@
 | `invalid_param` (400) | A request the server didn't accept — usually a tool bug, not something the user did | Don't retry in a loop: run `studio status`, give the user the remix / design ids it prints, and report it to Moky support (or update the skill with `git pull` and run `studio resume`) |
 | `studio_forbidden` (403) | The account can't use Studio | Tell the user to contact Moky support |
 | `rate_limited` (429) | Too many requests | Wait the time given and retry once |
+| 「开发助手处理出错」 / `design-result.json` | Moky Studio failed to produce the design board (platform side). The attempt is charged by usage | `studio resume` retries the design once more (charged again, ~600–900 credits); after 2 failures stop and send the ids from `studio status` to Moky support, asking about a refund for the failed attempt |
+| 「会超过预算」 (exit 4) | A paid redo / retry would push this run over its budget (default 2,500) | Ask the user. To continue: `studio resume --budget N`; otherwise stop — finished steps stay saved |
 | “超过 … 分钟还没完成” | A step is taking longer than usual | `studio resume` later; nothing is lost |

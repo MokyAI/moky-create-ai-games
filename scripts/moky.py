@@ -576,19 +576,31 @@ def s_upload(path, kind, mime):
     return j["id"]
 
 
+class StepFailed(Exception):
+    pass
+
+
+def s_fail(msg, code=2):
+    if S_CUR.get("path"):
+        S_CUR["S"]["last_error"] = msg; s_save(S_CUR["path"], S_CUR["S"])
+    die(msg, code)
+
+
 def s_poll(aid, what, limit_min):
-    t0, last = time.time(), None
+    t0, last, beat = time.time(), None, time.time()
     while True:
         st, j = scall("/analyze/" + aid)
         if st == 200:
             if j.get("status") != last:
                 last = j.get("status"); s_log(f"{what}：{last}")
+            elif time.time() - beat > 300:
+                beat = time.time(); s_log(f"{what}：{last}（这次已等 {int((time.time() - t0) // 60)} 分钟）")
             if j.get("status") == "done":
                 return j.get("result") or {}
             if j.get("status") == "failed":
-                die(f"{what}失败：{j.get('error') or 'unknown'}。可以 studio resume 重试这一步。", 2)
+                raise StepFailed(f"{what}失败：{j.get('error') or 'unknown'}")
         if time.time() - t0 > limit_min * 60:
-            die(f"{what}超过 {limit_min} 分钟还没完成。稍后运行 studio resume 接着等。", 3)
+            s_fail(f"{what}超过 {limit_min} 分钟还没完成。稍后运行 studio resume 接着等（不会重复扣费）。", 3)
         time.sleep(10)
 
 
@@ -646,8 +658,25 @@ def cmd_studio_me(a):
     print(f"积分余额：{j.get('credits')}　游戏：{j.get('games')} / {j.get('games_max')}")
 
 
+def s_spent(S):
+    st, me = scall("/me")
+    c = me.get("credits") if st == 200 else None
+    return (round(S["credits0"] - c, 1) if isinstance(S.get("credits0"), (int, float)) and isinstance(c, (int, float)) else None), c
+
+
+def s_guard(S, path, what, est):
+    """要再花钱（自动重做 ／ 失败重试）之前：超过这一单的预算就停下来交给用户"""
+    spent, left = s_spent(S)
+    budget = S.get("budget") or 2500
+    if spent is not None and spent + est > budget:
+        s_fail(f"{what}还要再花大约 {est} 积分，这一单已用 {spent}，会超过预算 {budget}。如果确定要继续，运行 studio resume --budget {int(spent + est + 500)}；不想继续就到此为止（已完成的步骤都保存了）。", 4)
+    s_log(f"{what}：大约再花 {est} 积分（这一单已用 {spent}，预算 {budget}）")
+
+
 def studio_run(a, S, path):
     S_CUR.update(S=S, path=path); S.pop("last_error", None)
+    if getattr(a, "budget", None):
+        S["budget"] = int(a.budget); s_save(path, S)
     me = sneed(*scall("/me"), "查询创作引擎账号")
     S.setdefault("credits0", me.get("credits")); s_save(path, S)
     spent = round(S["credits0"] - me["credits"], 1) if isinstance(S.get("credits0"), (int, float)) and isinstance(me.get("credits"), (int, float)) else None
@@ -669,7 +698,11 @@ def studio_run(a, S, path):
         rx = sneed(*scall("/remix", {"thread": th, "story": story, "idea": "", "tags": [], "uploads": ups, "cast": []}), "分析素材")
         S.update(uploads=ups, story=story, thread=th, remix=rx["id"]); s_save(path, S); s_log("第 1 步：分析素材，已排队")
     if not S.get("picks"):
-        R = s_poll(S["remix"], "第 1 步 分析素材", 25)
+        try:
+            R = s_poll(S["remix"], "第 1 步 分析素材", 25)
+        except StepFailed as e:
+            S.pop("remix", None); s_save(path, S)
+            s_fail(f"{e}。运行 studio resume 会重新分析素材（会再扣少量积分）。")
         fit = R.get("fit") or {}
         if fit.get("reason"):
             s_log("平台判断：" + str(fit.get("reason"))[:200])
@@ -678,24 +711,37 @@ def studio_run(a, S, path):
         S.update(picks=P, orientation=ori, tags=tags, title=S.get("title") or tl.get("zh") or tl.get("en") or R.get("title") or ""); s_save(path, S)
         s_log(f"按推荐选择：模板 {P['template']}，{P['dim']}，画风 {P['style'] or '默认'}")
     if not S.get("design"):
-        R = s_poll(S["remix"], "第 1 步 分析素材", 25)   # 已经完成的结果直接返回，不会再扣积分
+        if S.get("design_fail") or S.get("redo"):
+            s_guard(S, path, "重新出设计稿", 900)
+        R = s_poll(S["remix"], "第 1 步 分析素材（已完成，读取结果）", 25)   # 已经完成的结果直接返回，不会再扣积分
         P, ori, tags = s_picks(R)
         S.update(picks=P, orientation=ori, tags=tags); s_save(path, S)
         d = sneed(*scall("/design", {"remix": S["remix"], "parent": "", "notes": "", "idea": "", **S["picks"], **({"orientation": S["orientation"]} if S.get("orientation") else {}), "tags": S["tags"]}), "设计稿")
         S["design"] = d["id"]; s_save(path, S); s_log("第 2 步：设计稿，已排队（2D 约 7 分钟，3D 约 12 分钟，视频约 20 分钟）")
     if not S.get("design_ok"):
-        D = s_poll(S["design"], "第 2 步 设计稿", 50)
+        try:
+            D = s_poll(S["design"], "第 2 步 设计稿", 60)
+        except StepFailed as e:
+            S.pop("design", None); S["design_fail"] = S.get("design_fail", 0) + 1; s_save(path, S)
+            if S["design_fail"] > 2:
+                s_fail(f"{e}。设计稿已经失败 {S['design_fail']} 次，先不要再试：运行 studio status 拿到编号，联系 Moky 客服。")
+            s_fail(f"{e}。运行 studio resume 会重新出一版设计稿（会再扣费，大约 600–900 积分）。")
         if D.get("recommend") == "redo_design":
-            S.pop("design", None); S["redo"] = S.get("redo", 0) + 1; s_save(path, S)
-            if S["redo"] > 1:
-                die("设计稿两次都被建议重做。换一组素材或补充想法（--idea）后重新开始。", 2)
-            s_log("平台建议重做设计稿，自动再出一版"); return studio_run(a, S, path)
+            if S.get("redo", 0) >= 1:
+                S["design_ok"] = True; s_save(path, S)
+                s_log("设计稿第二次也被建议重做：不再自动重做，按这一版继续（报告里要告诉用户）")
+            else:
+                s_guard(S, path, "平台建议重做设计稿，自动再出一版", 900)
+                S.pop("design", None); S["redo"] = S.get("redo", 0) + 1; s_save(path, S)
+                return studio_run(a, S, path)
         S["design_ok"] = True; s_save(path, S)
     if not S.get("game"):
         tpl = S["picks"]["template"]
         g = sneed(*scall("/games", {"tpl": tpl, "style": s_first_style(tpl), "title": (S.get("title") or "")[:40], "thread": S["thread"]}), "新建游戏")
         S["game"] = g["id"]; s_save(path, S)
     if not S.get("plan"):
+        if S.get("plan_fail"):
+            s_guard(S, path, "重新生成试玩版", 1300)
         P = S["picks"]
         body = {"thread": S["thread"], "base": P["template"], "game": S["game"], "stage": 1, "remix": S["remix"], "board": S["design"], "version_name": "", "base_version": "", "idea": "",
                 **{k: P.get(k) for k in ("style", "scene", "dim", "play", "template") if P.get(k)}, **({"orientation": S["orientation"]} if S.get("orientation") else {}), "tags": S["tags"],
@@ -712,7 +758,10 @@ def studio_run(a, S, path):
             if v and v.get("status") == "ready":
                 S.update(version=v["id"], play_url=v.get("play_url") or v.get("url") or f"{STUDIO_SITE}/s/{S['game']}/{v['id']}/"); s_save(path, S); break
             if v and v.get("status") == "failed":
-                die(f"试玩版生成失败：{v.get('error') or 'unknown'}。运行 studio resume 会重新排一次。", 2) if S.pop("plan", None) is None else (s_save(path, S), die(f"试玩版生成失败：{v.get('error') or 'unknown'}。运行 studio resume 会重新排一次。", 2))
+                S.pop("plan", None); S["plan_fail"] = S.get("plan_fail", 0) + 1; s_save(path, S)
+                if S["plan_fail"] > 2:
+                    s_fail(f"试玩版生成失败（第 {S['plan_fail']} 次）：{v.get('error') or 'unknown'}。先不要再试：运行 studio status 拿到编号，联系 Moky 客服。")
+                s_fail(f"试玩版生成失败：{v.get('error') or 'unknown'}。运行 studio resume 会重新生成（会再扣费，大约 700–1300 积分）。")
             if time.time() - t0 > 100 * 60:
                 die("试玩版超过 100 分钟还没好。稍后运行 studio resume 接着等。", 3)
             time.sleep(20)
@@ -839,8 +888,8 @@ def main():
     p = st.add_parser("create"); g = p.add_argument_group("素材（三选一）")
     g.add_argument("--image", nargs="+"); g.add_argument("--video", nargs=1); g.add_argument("--novel", nargs=1)
     p.add_argument("--idea", help="一两句想法（可选）"); p.add_argument("--title", help="游戏名（可选，不填用平台起的名字）")
-    p.add_argument("--state", default=".moky-studio.json"); p.add_argument("--new", action="store_true"); p.add_argument("--no-publish", action="store_true"); p.set_defaults(f=cmd_studio_create)
-    p = st.add_parser("resume"); p.add_argument("--state", default=".moky-studio.json"); p.add_argument("--no-publish", action="store_true"); p.set_defaults(f=cmd_studio_resume)
+    p.add_argument("--state", default=".moky-studio.json"); p.add_argument("--new", action="store_true"); p.add_argument("--no-publish", action="store_true"); p.add_argument("--budget", type=int, help="这一单最多花多少积分（默认 2500）"); p.set_defaults(f=cmd_studio_create)
+    p = st.add_parser("resume"); p.add_argument("--state", default=".moky-studio.json"); p.add_argument("--no-publish", action="store_true"); p.add_argument("--budget", type=int, help="这一单最多花多少积分（默认 2500）"); p.set_defaults(f=cmd_studio_resume)
     p = st.add_parser("status"); p.add_argument("--state", default=".moky-studio.json"); p.set_defaults(f=cmd_studio_status)
     p = st.add_parser("publish"); p.add_argument("--state", default=".moky-studio.json"); p.set_defaults(f=cmd_studio_publish)
     a = ap.parse_args()

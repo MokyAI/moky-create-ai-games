@@ -46,7 +46,7 @@ Answer the user in their own language; the tool prints Chinese, so translate wha
    python3 scripts/moky.py studio me
    ```
 
-   A standard-tier run takes roughly **1,500–2,500 credits and 30–60 minutes**. If the balance is below ~2,500, tell the user and stop; don't start a run that can't finish. It also shows `游戏：N / max` — if the account is at its game limit, ask the user to delete an old game in Moky Studio first.
+   A standard-tier run takes roughly **1,500–2,500 credits and 45–90 minutes** (3D and video take longer; a design board can take 20–45 minutes when Moky is busy). If Moky asks to redo the design board, or a step fails and has to be retried, it costs more — the tool stops before going over the run's budget (default 2,500, `--budget N` to change). If the balance is below ~2,500, tell the user and stop; don't start a run that can't finish. It also shows `游戏：N / max` — if the account is at its game limit, ask the user to delete an old game in Moky Studio first.
 
 2. Start the run with exactly one kind of material (add a one-line idea if the user gave one; add `--title` only if the user named the game — otherwise Moky's suggested name is used, and you should say so in the report):
 
@@ -84,6 +84,8 @@ Always tell the user:
 - honestly, what you checked yourself (e.g. whether you opened the link) and what you didn't.
 
 ## If something fails
+
+A failed step is retried by `studio resume` (charged again; capped at 2 retries per step). If the tool says the run would go over budget (exit 4), ask the user before raising `--budget`.
 
 If a run stops halfway, always tell the user: which step failed and the error, how many credits were used so far, that progress is saved (nothing finished will be charged again), and the exact command to continue (`studio resume`). `studio status` prints the last error and the ids to quote to support.
 
