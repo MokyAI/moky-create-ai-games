@@ -14,6 +14,7 @@
 | `studio_need_confirm` (409) | The preview hasn't been accepted yet | `studio resume` (it accepts the ready preview) |
 | `studio_not_ready` (409) | No finished preview yet | `studio resume` to keep waiting |
 | `studio_need_reach` (409, on listing) | Listing needs 20 real players first | Share the playable link; after 20 players run `studio publish` |
+| `invalid_param` (400) | A request the server didn't accept — usually a tool bug, not something the user did | Don't retry in a loop: run `studio status`, give the user the remix / design ids it prints, and report it to Moky support (or update the skill with `git pull` and run `studio resume`) |
 | `studio_forbidden` (403) | The account can't use Studio | Tell the user to contact Moky support |
 | `rate_limited` (429) | Too many requests | Wait the time given and retry once |
 | “超过 … 分钟还没完成” | A step is taking longer than usual | `studio resume` later; nothing is lost |

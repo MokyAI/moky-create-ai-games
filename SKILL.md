@@ -46,9 +46,9 @@ Answer the user in their own language; the tool prints Chinese, so translate wha
    python3 scripts/moky.py studio me
    ```
 
-   A standard-tier run takes roughly **1,500–2,500 credits and 30–60 minutes**. If the balance is below ~2,500, tell the user and stop; don't start a run that can't finish.
+   A standard-tier run takes roughly **1,500–2,500 credits and 30–60 minutes**. If the balance is below ~2,500, tell the user and stop; don't start a run that can't finish. It also shows `游戏：N / max` — if the account is at its game limit, ask the user to delete an old game in Moky Studio first.
 
-2. Start the run with exactly one kind of material (add a one-line idea if the user gave one; add a title only if they asked for one):
+2. Start the run with exactly one kind of material (add a one-line idea if the user gave one; add `--title` only if the user named the game — otherwise Moky's suggested name is used, and you should say so in the report):
 
    ```bash
    python3 scripts/moky.py studio create --image cover.png [more.png …]   # up to 6 images, ≤ 20 MB each
@@ -84,6 +84,9 @@ Always tell the user:
 - honestly, what you checked yourself (e.g. whether you opened the link) and what you didn't.
 
 ## If something fails
+
+If a run stops halfway, always tell the user: which step failed and the error, how many credits were used so far, that progress is saved (nothing finished will be charged again), and the exact command to continue (`studio resume`). `studio status` prints the last error and the ids to quote to support.
+
 
 Look up the error code in `references/errors.md` and follow its fix. Don't loop on the same failing call; for problems only the user can fix (new token, credits, membership) stop and tell them exactly what to do. For timeouts or temporary failures, use `studio resume` — it continues from the last finished step and never re-uploads or re-charges finished steps.
 

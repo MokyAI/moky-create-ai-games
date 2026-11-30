@@ -537,11 +537,16 @@ def scall(path, body=None, method=None, form=None, timeout=120):
             return status, {"error": {"code": "bad_response"}}
 
 
+S_CUR = {}
+
+
 def sneed(status, j, what):
     if status in (200, 201):
         return j
     e = j.get("error")
     code, msg = (e.get("code"), e.get("message")) if isinstance(e, dict) else (e, "")
+    if S_CUR.get("path"):
+        S_CUR["S"]["last_error"] = f"{what}：{code}（HTTP {status}）"; s_save(S_CUR["path"], S_CUR["S"])
     die(f"{what}失败：{code}{'（' + msg + '）' if msg else ''}　HTTP {status}。错误码的意思和处理办法见技能仓库里的 references/errors.md。", 2)
 
 
@@ -587,16 +592,36 @@ def s_poll(aid, what, limit_min):
         time.sleep(10)
 
 
+def _opt_ids(block):
+    out = []
+    for o in (block or {}).get("options") or []:
+        out.append(o.get("id") if isinstance(o, dict) else o)
+    return [x for x in out if isinstance(x, str) and x]
+
+
 def s_picks(R):
-    """照第 1 步的推荐选（同平台测试号自动流程）"""
+    """照第 1 步的推荐选，并且每一项都必须是推荐单里真有的选项（和平台的校验一致；推荐值不在选项里就取第一个合法选项）"""
     fit = R.get("fit") or {}
-    tr = R.get("templates") or {}; rec = tr.get("rec") or []
-    dim = (R.get("dim") or {}).get("rec") or "2d"
+    tpl_opts = _opt_ids(R.get("templates")); tpl_rec = (R.get("templates") or {}).get("rec") or []
+    dim = (R.get("dim") or {}).get("rec") or "3d"
+    dim = dim if dim in ("2d", "3d") else "3d"
     ori = R.get("orientation") or next((x for x in (fit.get("tags") or []) if x in ("portrait", "landscape")), "")
     tags = [x for x in (fit.get("tags") or []) if x not in ("2d", "3d", "portrait", "landscape")] + [dim] + ([ori] if ori else [])
-    P = {"dim": dim, "style": (R.get("style") or {}).get("rec") or "", "scene": (R.get("scene") or {}).get("rec") or "",
-         "action": ",".join([R["action"]["rec"]] if (R.get("action") or {}).get("rec") else []), "play": ((R.get("plays") or [{}])[0] or {}).get("name", ""),
-         "chars": list((R.get("chars") or {}).get("rec") or []), "template": R.get("base") if R.get("base") in rec else (rec[0] if rec else (R.get("base") or ""))}
+    sty_opts = _opt_ids(R.get("style")) + (["ref"] if ((R.get("ref") or {}).get("decision") in ("new", "pool")) else [])
+    sty = (R.get("style") or {}).get("rec") or ""
+    sty = sty if sty in sty_opts else (sty_opts[0] if sty_opts else "")
+    sc_opts = _opt_ids(R.get("scene")) + ["new"]
+    sc = (R.get("scene") or {}).get("rec") or ""
+    sc = sc if sc in sc_opts else sc_opts[0]
+    act_opts = _opt_ids(R.get("action"))
+    act = (R.get("action") or {}).get("rec") or ""
+    act = ",".join(x for x in str(act).split(",") if x in act_opts)
+    plays = [p.get("name") for p in (R.get("plays") or []) if isinstance(p, dict) and p.get("name")]
+    char_opts = (R.get("chars") or {}).get("options") or []
+    chars = [x for x in ((R.get("chars") or {}).get("rec") or []) if isinstance(x, str) and x in char_opts][:6]
+    base = R.get("base")
+    tpl = base if base in tpl_opts and (not tpl_rec or base in tpl_rec) else next((x for x in tpl_rec if x in tpl_opts), tpl_opts[0] if tpl_opts else (base or ""))
+    P = {"dim": dim, "style": sty, "scene": sc, "action": act, "play": plays[0] if plays else "", "chars": chars, "template": tpl}
     return P, ori, tags
 
 
@@ -622,9 +647,13 @@ def cmd_studio_me(a):
 
 
 def studio_run(a, S, path):
+    S_CUR.update(S=S, path=path); S.pop("last_error", None)
     me = sneed(*scall("/me"), "查询创作引擎账号")
     S.setdefault("credits0", me.get("credits")); s_save(path, S)
-    s_log(f"积分余额 {me.get('credits')}（普通版一次大约 1500–2500 积分、30–60 分钟）")
+    spent = round(S["credits0"] - me["credits"], 1) if isinstance(S.get("credits0"), (int, float)) and isinstance(me.get("credits"), (int, float)) else None
+    s_log(f"积分余额 {me.get('credits')}" + (f"，这一单到目前已用 {spent}" if spent else "") + "（普通版一次大约 1500–2500 积分、30–60 分钟）")
+    if not S.get("game") and isinstance(me.get("games"), int) and isinstance(me.get("games_max"), int) and me["games"] >= me["games_max"]:
+        die(f"账号的游戏数已到上限（{me['games']} / {me['games_max']}）。先在 Moky Studio 删掉一款不要的游戏，再运行 studio resume。", 2)
     if not S.get("remix"):
         ups, story = [], None
         if S["input"] == "novel":
@@ -649,6 +678,9 @@ def studio_run(a, S, path):
         S.update(picks=P, orientation=ori, tags=tags, title=S.get("title") or tl.get("zh") or tl.get("en") or R.get("title") or ""); s_save(path, S)
         s_log(f"按推荐选择：模板 {P['template']}，{P['dim']}，画风 {P['style'] or '默认'}")
     if not S.get("design"):
+        R = s_poll(S["remix"], "第 1 步 分析素材", 25)   # 已经完成的结果直接返回，不会再扣积分
+        P, ori, tags = s_picks(R)
+        S.update(picks=P, orientation=ori, tags=tags); s_save(path, S)
         d = sneed(*scall("/design", {"remix": S["remix"], "parent": "", "notes": "", "idea": "", **S["picks"], **({"orientation": S["orientation"]} if S.get("orientation") else {}), "tags": S["tags"]}), "设计稿")
         S["design"] = d["id"]; s_save(path, S); s_log("第 2 步：设计稿，已排队（2D 约 7 分钟，3D 约 12 分钟，视频约 20 分钟）")
     if not S.get("design_ok"):
@@ -754,11 +786,15 @@ def cmd_studio_resume(a):
 
 
 def cmd_studio_status(a):
-    S = s_load(a.state)
+    S = s_load(a.state); S_CUR.clear()
     if not S.get("input"):
         die(f"{a.state} 里没有进行中的创作。")
     step = "上架申请" if S.get("publish") else "验收" if S.get("accepted") else "试玩版已好" if S.get("version") else "生成试玩版" if S.get("plan") else "设计稿" if S.get("design") else "分析素材" if S.get("remix") else "上传"
     print(f"素材：{S['input']}　进度：{step}　游戏：{S.get('game') or '—'}　试玩：{S.get('play_url') or '—'}")
+    if S.get("last_error"):
+        print(f"上次出错：{S['last_error']}（处理办法见 references/errors.md；修好后运行 studio resume 接着跑）")
+    if S.get("remix"):
+        print(f"编号（找客服时提供）：remix {S['remix']}" + (f"　design {S['design']}" if S.get("design") else ""))
     if S.get("game"):
         st, g = scall("/games/" + S["game"])
         if st == 200:
