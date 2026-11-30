@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: novel-to-game
+expected_outcome: |
+  The agent checks the balance and states the expected cost, runs `studio create` with the given novel file (standard tier),
+  resumes instead of restarting if interrupted, and reports a playable moky.ai link, that the game was posted to New Releases,
+  and the listing request state (submitted, or waiting for 20 players), plus credits used.

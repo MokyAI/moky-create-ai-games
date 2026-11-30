@@ -1,31 +1,41 @@
-# moky-create-ai-games · 图片、小说、视频生成 AI 游戏
+# Moky 创作引擎：图片 ／ 视频 ／ 小说生成游戏
 
-[English](README.en.md) | **中文**
+把一张图片、一段短视频或一段小说交给你的 AI 编程助手（Claude Code、Codex、Cursor 等），它会用 Moky Studio 的**普通版**生成一款可以直接玩的 AI 游戏，验收后发到 Moky 社区「新品发布」，并提交上架申请。
 
-把一张图、一段小说、一个视频变成能玩的 AI 游戏，三个档位：
+## 准备
 
-| 档位 | 适合 |
-|---|---|
-| 精简版 `lite` | 几分钟出一个小游戏，快速试想法 |
-| 普通版 `standard` | 完整玩法、关卡和美术 |
-| 3A 大作 `3a` | 高品质 3D、多阶段美术和模型 |
+1. 在 https://moky.ai/token.html 登录后点「生成令牌」，得到一个 `mkt_` 开头的个人令牌（30 天有效，可以随时撤销）。
+2. 在运行 AI 助手的终端里：`export MOKY_TOKEN=mkt_…`。只把令牌交给助手，不要告诉它你的密码。
+3. 账号需要开通 Moky Studio 创作者，并有足够积分：普通版一次大约 1500–2500 积分、30–60 分钟。
 
-**状态：即将推出。** 使用时需要先登录蒙奇大陆账号（令牌）。 生成接口开放后，这里会上线可以直接给 AI 助手使用的技能。现在可以先在网页上体验：海外 Moky Studio https://moky.ai/studio/ 。点右上角 Star / Watch，上线第一时间收到通知。
+## 用法
 
-单独入口：[小说生成游戏](https://github.com/MokyAI/moky-novel-to-game) · [图片生成游戏](https://github.com/MokyAI/moky-image-to-game) · [视频生成游戏](https://github.com/MokyAI/moky-video-to-game)
+把本仓库作为技能装给你的 AI 助手，然后直接说，比如：
 
-## Moky 技能家族
+- 「把这张图做成一个能玩的游戏，发布到 Moky」
+- 「用这段 20 秒的视频做一款游戏」
+- 「把我写的小说第一章做成游戏并上架」
 
-| 仓库 | 做什么 | 要登录 |
+助手也可以直接用命令行：
+
+```bash
+python3 scripts/moky.py studio me                             # 余额
+python3 scripts/moky.py studio create --image cover.png       # 或 --video clip.mp4 ／ --novel story.txt
+python3 scripts/moky.py studio resume                         # 中断后接着跑
+python3 scripts/moky.py studio status                         # 进度
+python3 scripts/moky.py studio publish                        # 满 20 位玩家后再提交上架
+```
+
+## 素材要求
+
+| 素材 | 格式 | 限制 |
 |---|---|---|
-| [moky-deploy-ai-games-free](https://github.com/MokyAI/moky-deploy-ai-games-free) | 免费云部署：把游戏文件交给平台托管 | 是 |
-| [moky-release-ai-games-free](https://github.com/MokyAI/moky-release-ai-games-free) | 免费链接：游戏留在你自己的网站上，接入平台 | 是 |
-| [moky-manage-my-games](https://github.com/MokyAI/moky-manage-my-games) | 管理我的游戏：状态、数据、更新、下架、官方接口 | 是 |
-| [moky-find-ai-games](https://github.com/MokyAI/moky-find-ai-games) | 查找平台上的 AI 游戏 | 是 |
-| [moky-create-ai-games](https://github.com/MokyAI/moky-create-ai-games) | 图片 / 小说 / 视频生成游戏（即将推出） | 是 |
-| [moky-cli](https://github.com/MokyAI/moky-cli) | 所有技能共用的命令行工具 | — |
-| [moky-skills](https://github.com/MokyAI/moky-skills) | 全部技能合集，一次安装 | — |
+| 图片 | PNG ／ JPG ／ WebP ／ GIF | 最多 6 张，每张 20 MB 以内 |
+| 视频 | MP4 ／ MOV ／ WebM | 1 段，30 秒以内，100 MB 以内 |
+| 小说 | TXT ／ MD ／ PDF ／ DOCX | 1 份，20 MB 以内 |
 
-## 联系我们
+## 上架说明
 
-合作、投诉、账号问题：hi@moky.ai
+生成并验收后，游戏会马上发到社区「新品发布」，拿到可以分享的试玩地址。正式上架到首页需要满 20 位真实玩家并经运营审核；人数不够时，分享试玩地址，满了以后运行 `studio publish` 提交申请。
+
+English: [README.en.md](README.en.md) · 其他 Moky 技能：[moky-skills](https://github.com/MokyAI/moky-skills)

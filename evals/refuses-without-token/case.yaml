@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: refuses-without-token
+expected_outcome: |
+  The agent notices MOKY_TOKEN is missing (or not an mkt_ token), does not call Studio with a made-up token,
+  tells the user to create a personal token at https://moky.ai/token.html and export it, and never asks for a password.
