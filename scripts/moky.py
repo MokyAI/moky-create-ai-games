@@ -762,8 +762,9 @@ def studio_run(a, S, path):
         while True:
             st, g = scall("/games/" + S["game"])
             v = s_latest_version(g) if st == 200 else None
-            if v and v.get("status") != last:
-                last = v.get("status"); s_log(f"第 3 步 试玩版：{last}")
+            key = (v.get("id"), v.get("status")) if v else None
+            if v and key != last:
+                last = key; s_log(f"第 3 步 试玩版「{v.get('name') or v.get('id')}」：{v.get('status')}" + ("（平台审核后自动修改一轮，改完才验收）" if "审核" in str(v.get("name") or "") else ""))
             if v and v.get("status") == "ready":
                 S.update(version=v["id"], play_url=v.get("play_url") or v.get("url") or f"{STUDIO_SITE}/s/{S['game']}/{v['id']}/"); s_save(path, S); break
             if v and v.get("status") == "failed":
