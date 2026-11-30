@@ -659,9 +659,18 @@ def cmd_studio_me(a):
 
 
 def s_spent(S):
+    """这一单自己的扣费：素材分析 ＋ 每一版设计稿 ＋ 每一版试玩（只算这一单的编号，同账号同时跑的别的单不算进来）"""
+    total = 0.0
+    for aid in dict.fromkeys([x for x in ([S.get("remix")] + list(S.get("analyses") or []) + [S.get("design")]) if x]):
+        st, j = scall("/analyze/" + aid)
+        if st == 200 and isinstance(j.get("credits"), (int, float)):
+            total += j["credits"]
+    if S.get("game"):
+        st, g = scall("/games/" + S["game"])
+        if st == 200:
+            total += sum(v.get("credits") or 0 for v in (g.get("versions") or []) if isinstance(v.get("credits"), (int, float)) and not str(v.get("src") or "").startswith("tpl:"))
     st, me = scall("/me")
-    c = me.get("credits") if st == 200 else None
-    return (round(S["credits0"] - c, 1) if isinstance(S.get("credits0"), (int, float)) and isinstance(c, (int, float)) else None), c
+    return round(total, 1), (me.get("credits") if st == 200 else None)
 
 
 def s_guard(S, path, what, est):
@@ -679,8 +688,8 @@ def studio_run(a, S, path):
         S["budget"] = int(a.budget); s_save(path, S)
     me = sneed(*scall("/me"), "查询创作引擎账号")
     S.setdefault("credits0", me.get("credits")); s_save(path, S)
-    spent = round(S["credits0"] - me["credits"], 1) if isinstance(S.get("credits0"), (int, float)) and isinstance(me.get("credits"), (int, float)) else None
-    s_log(f"积分余额 {me.get('credits')}" + (f"，这一单到目前已用 {spent}" if spent else "") + "（普通版一次大约 1500–2500 积分、30–60 分钟）")
+    spent = s_spent(S)[0] if S.get("remix") else None
+    s_log(f"积分余额 {me.get('credits')}" + (f"，这一单到目前已用 {spent}" if spent else "") + "（普通版一次大约 1500–2500 积分、45–90 分钟）")
     if not S.get("game") and isinstance(me.get("games"), int) and isinstance(me.get("games_max"), int) and me["games"] >= me["games_max"]:
         die(f"账号的游戏数已到上限（{me['games']} / {me['games_max']}）。先在 Moky Studio 删掉一款不要的游戏，再运行 studio resume。", 2)
     if not S.get("remix"):
@@ -696,7 +705,7 @@ def studio_run(a, S, path):
             story = sneed(*scall("/uploads", form={"kind": "doc", "name": "idea.txt", "file": ("idea.txt", "text/plain", (S.get("idea") or S_IDEA).encode())}), "上传想法")["id"]
         th = sneed(*scall("/threads", {"game": ""}), "新建创作")["id"]
         rx = sneed(*scall("/remix", {"thread": th, "story": story, "idea": "", "tags": [], "uploads": ups, "cast": []}), "分析素材")
-        S.update(uploads=ups, story=story, thread=th, remix=rx["id"]); s_save(path, S); s_log("第 1 步：分析素材，已排队")
+        S.update(uploads=ups, story=story, thread=th, remix=rx["id"], analyses=[rx["id"]]); s_save(path, S); s_log("第 1 步：分析素材，已排队")
     if not S.get("picks"):
         try:
             R = s_poll(S["remix"], "第 1 步 分析素材", 25)
@@ -717,7 +726,7 @@ def studio_run(a, S, path):
         P, ori, tags = s_picks(R)
         S.update(picks=P, orientation=ori, tags=tags); s_save(path, S)
         d = sneed(*scall("/design", {"remix": S["remix"], "parent": "", "notes": "", "idea": "", **S["picks"], **({"orientation": S["orientation"]} if S.get("orientation") else {}), "tags": S["tags"]}), "设计稿")
-        S["design"] = d["id"]; s_save(path, S); s_log("第 2 步：设计稿，已排队（2D 约 7 分钟，3D 约 12 分钟，视频约 20 分钟）")
+        S["design"] = d["id"]; S.setdefault("analyses", []).append(d["id"]); s_save(path, S); s_log("第 2 步：设计稿，已排队（2D 约 7 分钟，3D 约 12 分钟，视频约 20 分钟）")
     if not S.get("design_ok"):
         try:
             D = s_poll(S["design"], "第 2 步 设计稿", 60)
@@ -771,9 +780,9 @@ def studio_run(a, S, path):
         S["accepted"] = True; s_save(path, S); s_log("第 4 步：已验收")
     if not getattr(a, "no_publish", False):
         studio_publish(S, path)
-    me = sneed(*scall("/me"), "查询创作引擎账号")
-    S["credits1"] = me.get("credits"); s_save(path, S)
-    used = (S.get("credits0") or 0) - (me.get("credits") or 0) if isinstance(S.get("credits0"), int) and isinstance(me.get("credits"), int) else None
+    used, left = s_spent(S)
+    S["credits_used"] = used; s_save(path, S)
+    me = {"credits": left}
     print(f"游戏：{S.get('title') or S['game']}　（{S['game']}）")
     print(f"试玩地址：{S['play_url']}")
     print("新品发布：" + ("已发布" if S.get("promoted") else "未发布"))
